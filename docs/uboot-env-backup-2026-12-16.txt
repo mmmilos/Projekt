@@ -1,0 +1,90 @@
+Original U-Boot environment, ausgelesen per `printenv` am Marvell>>-Prompt
+(UART), 2026-12-16. Einzige vorhandene Sicherung des Original-Environments
+dieses Geräts. Bei beschädigtem Environment (nach saveenv): jede Zeile
+einzeln per `setenv <name> '<wert>'` zurückspielen, dann `saveenv`.
+
+CASset=max
+MALLOC_len=5
+MPmode=SMP
+autoload=no
+baudrate=115200
+boot_order=hd_scr usb_scr mmc_scr hd_img usb_img mmc_img pxe net_img net_scr
+bootargs=root=/dev/ram console=ttyS0,115200
+bootargs_dflt=$console $nandEcc $mtdparts $bootargs_root nfsroot=$serverip:$rootpath ip=$ipaddr:$serverip$bootargs_end $mvNetConfig video=dovefb:lcd0:$lcd0_params clcd.lcd0_enable=$lcd0_enable clcd.lcd_panel=$lcd_panel
+bootargs_end=:10.4.50.254:255.255.255.0:Armada38x:eth0:none
+bootargs_root=root=/dev/nfs rw
+bootcmd=nand read.e 0xa00000 0x500000 0x500000;nand read.e 0xf00000 0xa00000 0x500000;bootm 0xa00000 0xf00000
+bootcmd_auto=stage_boot $boot_order
+bootcmd_fdt=tftpboot 0x2000000 $image_name;tftpboot $fdtaddr $fdtfile;setenv bootargs $console $nandEcc $mtdparts $bootargs_root nfsroot=$serverip:$rootpath ip=$ipaddr:$serverip$bootargs_end $mvNetConfig video=dovefb:lcd0:$lcd0_params clcd.lcd0_enable=$lcd0_enable clcd.lcd_panel=$lcd_panel; bootz 0x2000000 - $fdtaddr;
+bootcmd_fdt_boot=tftpboot 0x2000000 $image_name; setenv bootargs $console $nandEcc $mtdparts $bootargs_root nfsroot=$serverip:$rootpath ip=$ipaddr:$serverip$bootargs_end $mvNetConfig video=dovefb:lcd0:$lcd0_params clcd.lcd0_enable=$lcd0_enable clcd.lcd_panel=$lcd_panel; bootz 0x2000000 - $fdtaddr;
+bootcmd_fdt_edit=tftpboot $fdtaddr $fdtfile; fdt addr $fdtaddr; setenv bootcmd $bootcmd_fdt_boot
+bootcmd_lgcy=tftpboot 0x2000000 $image_name; setenv bootargs $bootargs_dflt; bootm 0x2000000;
+bootdelay=1
+cacheShare=no
+console=console=ttyS0,115200
+device_partition=0:1
+disaMvPnp=no
+eeeEnable=no
+enaClockGating=no
+enaCpuStream=no
+enaFPU=yes
+enaMonExt=no
+enaWrAllo=no
+eth1addr=00:50:43:f1:31:3c
+eth1mtu=1500
+eth2addr=00:50:43:f1:b6:3c
+eth2mtu=1500
+eth3addr=00:50:43:31:b6:f1
+eth3mtu=1500
+ethact=egiga0
+ethaddr=00:50:43:b6:31:3c
+ethmtu=1500
+ethprime=egiga0
+fdt_addr=2040000
+fdt_skip_update=no
+fdtaddr=0x1000000
+fdtfile=armada-38x-modular.dtb
+filesize=24
+ide_path=/
+image_name=uImage
+initrd_name=uInitrd
+ipaddr=192.168.11.110
+kernel_addr_r=2080000
+lcd0_enable=0
+lcd0_params=640x480-16@60
+lcd_panel=0
+loadaddr=0x02000000
+loads_echo=0
+mtddevname=u-boot
+mtddevnum=0
+mtdids=nand0=armada-nand
+mtdparts=mtdparts=armada-nand:5m(u-boot)ro,5m@5m(kernel),5m@10m(uRamdisk),441m@15m(image.cfs),15m@456m(rescue_fw),20m@471m(config),10m@491m(reserve1),10m@501m(reserve2)
+mvNetConfig=mv_net_config=4,(00:50:43:11:11:11,0:1:2:3),mtu=1500
+mv_pon_addr=00:50:43:3c:b6:f1
+nandEcc=nfcConfig=4bitecc
+netbsd_en=no
+netmask=255.255.255.0
+netretry=no
+partition=nand0,0
+pcieTune=no
+pexMode=RC
+pxe_files_load=:default.arm-armadaxp-db:default.arm-armadaxp:default.arm
+pxefile_addr_r=3100000
+ramdisk_addr_r=2880000
+rootpath=/srv/nfs/
+sata_delay_reset=0
+sata_dma_mode=yes
+script_addr_r=3000000
+script_name=boot.scr
+serverip=192.168.11.114
+standalone=fsload 0x2000000 $image_name;setenv bootargs $console $nandEcc $mtdparts root=/dev/mtdblock0 rw ip=$ipaddr:$serverip$bootargs_end; bootm 0x2000000;
+stderr=serial
+stdin=serial
+stdout=serial
+usb0Mode=host
+usbActive=0
+usbType=3
+vxworks_en=no
+yuk_ethaddr=00:00:00:EE:51:81
+
+Environment size: 3209/524284 bytes
