@@ -33,6 +33,7 @@ BUTTON = '12'                            # GPIO 44 = chip 1 line 12 (input, acti
 LED_BLUE = '16'
 LED_RED = '17'
 RESULT_TIME = 10                         # seconds the result is shown on the LED
+NO_CLOCK = 315705600                     # 1980-01-03, file times before this are not trusted
 IDLE_POLL = 3                            # seconds between two looks for a medium in the front port
 EXCLUDE = ['.DS_Store', '._*', 'System Volume Information', '$RECYCLE.BIN', '.Trashes',
            '.Trash-*', '.Spotlight-V100', '.fseventsd', '.TemporaryItems']
@@ -128,7 +129,8 @@ def same_file(a, b):
     sa, sb = os.stat(a), os.stat(b)
     if not stat.S_ISREG(sb.st_mode) or sa.st_size != sb.st_size:
         return False
-    if abs(sa.st_mtime - sb.st_mtime) <= 2:
+    # cameras without a set clock write 1980-01-01 for every file: that time proves nothing
+    if abs(sa.st_mtime - sb.st_mtime) <= 2 and sa.st_mtime > NO_CLOCK:
         return True
     return filecmp.cmp(a, b, shallow=False)
 

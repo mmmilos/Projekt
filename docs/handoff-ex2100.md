@@ -43,12 +43,12 @@ Stand so perfekt; vollautomatischer Boot ohne Taste ist nicht gewünscht.
 
 ## Offen (alles optional)
 
-- **Copy-Taste korrigiert (2026-12-24, Test am NAS offen):** gleicher Name mit anderem Inhalt wird als
+- **Copy-Taste korrigiert (2026-12-24, am NAS getestet):** gleicher Name mit anderem Inhalt wird als
   `Name (2).ext` gespeichert; Medien ohne Label bekommen einen Ordner mit ihrer UUID; Ziel ist die
   Platte, auf der `COPY_FOLDER` schon existiert.
-- **`ex2100-uboot-update` baut jetzt `boot/uRamdisk` (2026-12-24, Test am NAS offen):** die vorher
+- **`ex2100-uboot-update` baut jetzt `boot/uRamdisk` (2026-12-24, Neustart mit neu gebauter Datei am NAS getestet, echtes Kernel-Update noch nicht):** die vorher
   gebootete Datei bleibt als `boot/uRamdisk.prev`. `uImage`/`uInitrd` im Root bleiben unveraendert
-  (nur UART). Kernel-Hold erst nach bestandenem Starttest loesen.
+  (nur UART). Kernel-Hold kann geloest werden.
 - `ex2100.dtb` (liegt nur auf der FAT-Partition) fehlt noch im Repo.
 
 - User `milo` hat in Debian kein Home-Verzeichnis (`/home/milo` fehlt, Meldung beim SSH-Login).
