@@ -124,38 +124,82 @@ def front_media():
     return media
 
 
-def same_file(a, b):
-    # same size and time = same file; same size but another time (clock change): compare the content
-    sa, sb = os.stat(a), os.stat(b)
-    if not stat.S_ISREG(sb.st_mode) or sa.st_size != sb.st_size:
-        return False
-    # cameras without a set clock write 1980-01-01 for every file: that time proves nothing
-    if abs(sa.st_mtime - sb.st_mtime) <= 2 and sa.st_mtime > NO_CLOCK:
-        return True
-    return filecmp.cmp(a, b, shallow=False)
-
-
-def find_conflicts(src_root, target):
-    # files whose name is already taken by a different file: list of (source, free target name)
+def list_files(root):
+    # relative name -> modification time of all regular files that are not excluded
     def fail(e):
         raise e
-    result = []
-    for d, dirs, files in os.walk(src_root, onerror=fail):
+    result = {}
+    for d, dirs, files in os.walk(root, onerror=fail):
         dirs[:] = [x for x in dirs if not any(fnmatch.fnmatchcase(x, e) for e in EXCLUDE)]
         for f in files:
-            src = os.path.join(d, f)
-            if any(fnmatch.fnmatchcase(f, e) for e in EXCLUDE) or not stat.S_ISREG(os.lstat(src).st_mode):
+            if any(fnmatch.fnmatchcase(f, e) for e in EXCLUDE):
                 continue
-            base = os.path.join(target, os.path.relpath(src, src_root))
-            dst = base
-            stem, ext = os.path.splitext(base)
-            n = 1
-            while os.path.lexists(dst) and not (os.path.exists(dst) and same_file(src, dst)):
-                n += 1
-                dst = '%s (%d)%s' % (stem, n, ext)
-            if n > 1 and not os.path.lexists(dst):
-                result.append((src, dst))
+            st = os.lstat(os.path.join(d, f))
+            if stat.S_ISREG(st.st_mode):
+                result[os.path.relpath(os.path.join(d, f), root)] = st.st_mtime
     return result
+
+
+def local_time(t):
+    # t is a local clock time that was read as if it was UTC: return the real time
+    return time.mktime(time.gmtime(t)[:8] + (-1,)) + t % 1
+
+
+def mount_ro(dev, mp, option=''):
+    r = subprocess.run(['mount', '-o', 'ro' + option, dev, mp], capture_output=True, text=True)
+    if r.returncode != 0:
+        log('Mount failed', dev, option, r.stderr.strip())
+    return r.returncode == 0
+
+
+def open_medium(dev, mp):
+    # Mounts the medium and returns its files with their real times, or None.
+    # FAT stores the local time without a time zone. exFAT files may have a time zone or not:
+    # those without one change their time when the medium is mounted with another offset.
+    kind = blkid(dev, 'TYPE')
+    if kind == 'vfat' and mount_ro(dev, mp, ',tz=UTC'):
+        return {f: local_time(t) for f, t in list_files(mp).items()}
+    if kind == 'exfat' and mount_ro(dev, mp, ',time_offset=0'):
+        try:
+            first = list_files(mp)
+        finally:
+            subprocess.run(['umount', mp], check=False)
+        if not mount_ro(dev, mp, ',time_offset=60'):
+            return None
+        return {f: t if abs(t - first.get(f, t)) < 1 else local_time(first[f])
+                for f, t in list_files(mp).items()}
+    return list_files(mp) if mount_ro(dev, mp) else None
+
+
+def same_file(src, dst, mtime):
+    # same size and time = same file; same size but another time: compare the content
+    a, b = os.stat(src), os.stat(dst)
+    if not stat.S_ISREG(b.st_mode) or a.st_size != b.st_size:
+        return False
+    # cameras without a set clock write 1980-01-01 for every file: that time proves nothing
+    if abs(mtime - b.st_mtime) <= 2 and mtime > NO_CLOCK:
+        return True
+    return filecmp.cmp(src, dst, shallow=False)
+
+
+def compare(files, mp, target, dry_run):
+    # returns the new files and those whose name is taken by a different file: [(source, target, time)]
+    new, conflicts = [], []
+    for f, mtime in files.items():
+        src = os.path.join(mp, f)
+        base = dst = os.path.join(target, f)
+        stem, ext = os.path.splitext(base)
+        n = 1
+        while os.path.lexists(dst):
+            if os.path.exists(dst) and same_file(src, dst, mtime):
+                if not dry_run and abs(os.stat(dst).st_mtime - mtime) > 2:
+                    os.utime(dst, (mtime, mtime))       # copied earlier with a shifted time
+                break
+            n += 1
+            dst = '%s (%d)%s' % (stem, n, ext)
+        else:
+            (new if n == 1 else conflicts).append((src, dst, mtime))
+    return new, conflicts
 
 
 def copy_medium(dev, target_root, dry_run):
@@ -164,13 +208,12 @@ def copy_medium(dev, target_root, dry_run):
     target = os.path.join(target_root, name)
     mp = os.path.join(MOUNT, os.path.basename(dev))
     os.makedirs(mp, exist_ok=True)
-    r = subprocess.run(['mount', '-o', 'ro', dev, mp], capture_output=True, text=True)
-    if r.returncode != 0:
-        log('Mount failed', dev, r.stderr.strip())
-        return False, 0
     try:
+        files = open_medium(dev, mp)
+        if files is None:
+            return False, 0
         os.makedirs(target, exist_ok=True)
-        conflicts = find_conflicts(mp, target)
+        new, conflicts = compare(files, mp, target, dry_run)
         opts = ['--no-perms', '--no-owner', '--no-group', '--chmod=ugo=rwX']
         cmd = ['rsync', '-rt', '--ignore-existing', '--stats'] + opts
         if dry_run:
@@ -189,7 +232,7 @@ def copy_medium(dev, target_root, dry_run):
         if r.returncode != 0:
             log('rsync error', r.returncode, r.stderr.strip()[-300:])
             return False, count
-        for src, dst in conflicts:
+        for src, dst, mtime in conflicts:
             log('Name taken by a different file, saving as', dst)
             if not dry_run:
                 r = subprocess.run(['rsync', '-t'] + opts + [src, dst], capture_output=True, text=True)
@@ -197,13 +240,17 @@ def copy_medium(dev, target_root, dry_run):
                     log('rsync error', r.returncode, r.stderr.strip()[-300:])
                     return False, count
             count += 1
+        if not dry_run:
+            for src, dst, mtime in new + conflicts:
+                os.utime(dst, (mtime, mtime))
         return True, count
     except OSError as e:
         log('Copy error', e)
         return False, 0
     finally:
         subprocess.run(['sync'], check=False)
-        subprocess.run(['umount', mp], check=False)
+        if os.path.ismount(mp):
+            subprocess.run(['umount', mp], check=False)
 
 
 def data_ready():

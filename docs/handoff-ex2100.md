@@ -48,7 +48,13 @@ Stand so perfekt; vollautomatischer Boot ohne Taste ist nicht gewünscht.
 - **`ex2100-uboot-update` baut jetzt `boot/uRamdisk` (2026-12-24, Neustart mit neu gebauter Datei am NAS getestet, echtes Kernel-Update noch nicht):** die vorher
   gebootete Datei bleibt als `boot/uRamdisk.prev`. `uImage`/`uInitrd` im Root bleiben unveraendert
   (nur UART).
-- **Wochen-Backup:** laeuft per cron `@weekly` (Sonntag 00:00) und wird nicht nachgeholt, wenn das NAS aus ist. Offen.
+- **Wochen-Backup (2026-12-24, Test am NAS offen):** `ex2100-backup.timer` prueft stuendlich, ob seit
+  Sonntag 12:00 ein Backup fehlt, und holt es nach. Der Auftrag ist `/etc/ex2100/backup-job` (Kopie des
+  OMV-Jobs, nicht im Repo); der OMV-Job selbst (`@weekly`) muss deaktiviert sein.
+- **Ruhezustand der HDD (2026-12-24, Test am NAS offen):** `ex2100-hw.py` las alle 15 s die Temperatur,
+  das setzt bei manchen Platten den Schlaf-Timer zurueck. Mit `SPINDOWN_MINUTES` in
+  `/etc/default/ex2100` schickt der Dienst HDDs selbst schlafen und fragt sie dann nicht mehr ab.
+- **Uhrzeit von FAT-/exFAT-Karten (2026-12-24, Test am NAS offen):** wird als Ortszeit umgerechnet.
 
 - User `milo` hat in Debian kein Home-Verzeichnis (`/home/milo` fehlt, Meldung beim SSH-Login).
 - Aus früheren Sessions: README (DE+EN), Lizenzwahl, "Known Issues".

@@ -1,0 +1,69 @@
+#!/usr/bin/env python3
+# WD My Cloud EX2100 - weekly backup that is made up for if the NAS was off
+#
+# Runs /etc/ex2100/backup-job once a week, from Sunday 12:00 on. ex2100-backup.timer calls this
+# script 10 minutes after the start and then every hour; if no backup is due it ends at once
+# without touching a disk. An interrupted backup is repeated, a failed one after 24 hours.
+#   ex2100-backup --now    run the backup right away
+import datetime
+import os
+import subprocess
+import sys
+import time
+
+JOB = os.environ.get('EX2100_JOB', '/etc/ex2100/backup-job')
+STATE = os.environ.get('EX2100_STATE', '/var/lib/ex2100')
+FLAG = os.environ.get('EX2100_FLAG', '/run/ex2100-backup-running')      # power LED green
+OK, FAILED = STATE + '/backup-ok', STATE + '/backup-failed'
+
+
+def age_time(path):
+    try:
+        return os.path.getmtime(path)
+    except OSError:
+        return 0
+
+
+def last_due(now):
+    d = now.replace(hour=12, minute=0, second=0, microsecond=0)
+    d -= datetime.timedelta(days=(now.weekday() + 1) % 7)
+    return d if d <= now else d - datetime.timedelta(days=7)
+
+
+def touch(path):
+    with open(path, 'w') as f:
+        f.write(time.strftime('%F %T\n'))
+
+
+def main():
+    if '--now' not in sys.argv:
+        if age_time(OK) >= last_due(datetime.datetime.now()).timestamp():
+            return 0
+        if time.time() - age_time(FAILED) < 86400:
+            return 0
+    os.makedirs(STATE, exist_ok=True)
+    print('Backup started', flush=True)
+    touch(FLAG)
+    try:
+        r = subprocess.run([JOB], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace')
+        out, code = r.stdout[-5000:], r.returncode
+    except OSError as e:
+        out, code = str(e), 1
+    finally:
+        os.remove(FLAG)
+    print(out, flush=True)
+    if code == 0:
+        touch(OK)
+        print('Backup finished', flush=True)
+        return 0
+    touch(FAILED)
+    print('Backup failed, exit code', code, flush=True)
+    try:
+        subprocess.run(['mail', '-s', 'EX2100: backup failed', 'root'], input=out or 'no output', text=True)
+    except OSError:
+        pass
+    return 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())

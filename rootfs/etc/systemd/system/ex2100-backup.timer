@@ -1,0 +1,9 @@
+[Unit]
+Description=Check every hour whether the weekly EX2100 backup is due
+
+[Timer]
+OnBootSec=10min
+OnCalendar=hourly
+
+[Install]
+WantedBy=timers.target

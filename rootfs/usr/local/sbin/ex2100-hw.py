@@ -14,6 +14,10 @@ import termios
 import signal
 import subprocess
 
+# Optional setting in /etc/default/ex2100 (KEY=VALUE lines):
+#   SPINDOWN_MINUTES=20   put hard disks in the bays to sleep after 20 minutes without access
+#                         (default 0 = never; SSDs are not touched)
+
 PORT = '/dev/ttyS1'
 BAUD = termios.B115200
 POLL = 15                       # seconds between two main loop runs
@@ -68,12 +72,91 @@ def log(*a):
     print(*a, flush=True)
 
 
-def read_temps():
+def spindown_minutes():
+    try:
+        for line in open('/etc/default/ex2100'):
+            k, _, v = line.partition('=')
+            if k.strip() == 'SPINDOWN_MINUTES':
+                return int(v.strip().strip('"\''))
+    except (OSError, ValueError):
+        pass
+    return 0
+
+
+class Sleeper:
+    # Reading the temperature resets the sleep timer inside many hard disks, so they never sleep by
+    # themselves. This class looks at the real reads and writes and sends the disk to sleep.
+    # A sleeping disk is not asked for its temperature or SMART state. Any access wakes it.
+    CHECK = 600                 # seconds between two looks whether something woke the disk
+
+    def __init__(self, minutes):
+        self.limit = minutes * 60
+        self.disks = {}         # name -> [sectors, time of last access, asleep, next check]
+
+    @staticmethod
+    def sectors(name):
+        f = open('/sys/block/%s/stat' % name).read().split()
+        return int(f[2]) + int(f[6])
+
+    @staticmethod
+    def hdparm(option, name):
+        try:
+            r = subprocess.run(['hdparm', option, '/dev/' + name], capture_output=True, text=True, timeout=60)
+        except Exception as e:
+            log('hdparm failed:', e)
+            return None
+        return r.stdout if r.returncode == 0 else None
+
+    def asleep(self, name):
+        return name in self.disks and self.disks[name][2]
+
+    def update(self, devs):
+        if self.limit <= 0:
+            return
+        now = time.monotonic()
+        names = set()
+        for dev in devs.values():
+            if not dev:
+                continue
+            name = os.path.basename(dev)
+            try:
+                if open('/sys/block/%s/queue/rotational' % name).read().strip() != '1':
+                    continue
+                count = self.sectors(name)
+            except (OSError, ValueError, IndexError):
+                continue
+            names.add(name)
+            d = self.disks.setdefault(name, [count, now, False, 0])
+            if count != d[0]:
+                if d[2]:
+                    log('Disk', name, 'woke up,', count - d[0], 'sectors read or written')
+                d[0], d[1], d[2] = count, now, False
+            elif d[2]:
+                if now >= d[3]:
+                    d[3] = now + self.CHECK
+                    if 'active' in (self.hdparm('-C', name) or ''):
+                        log('Disk', name, 'is running without any read or write')
+                        d[1], d[2] = now, False
+            elif now - d[1] >= self.limit:
+                if self.hdparm('-y', name) is not None:
+                    log('Disk', name, 'not used, going to sleep')
+                    d[2], d[3] = True, now + self.CHECK
+                else:
+                    log('Disk', name, 'could not be sent to sleep')
+                    d[1] = now
+        for name in set(self.disks) - names:
+            del self.disks[name]
+
+
+def read_temps(sleeper=None):
     disks = []
     soc = None
     for d in sorted(glob.glob('/sys/class/hwmon/hwmon*')):
         try:
             name = open(d + '/name').read().strip()
+            if name == 'drivetemp' and sleeper and any(
+                    sleeper.asleep(b) for b in os.listdir(d + '/device/block')):
+                continue
             t = int(open(d + '/temp1_input').read()) / 1000.0
         except Exception:
             continue
@@ -303,6 +386,8 @@ def main():
     signal.signal(signal.SIGINT, stop)
     log('DeviceReady:', mcu.device_ready())
     log('Power LED blue:', mcu.power_led('blue'))
+    sleeper = Sleeper(spindown_minutes())
+    log('Hard disk sleep after minutes (0 = never):', sleeper.limit // 60)
     di = 0
     si = 0
     current_fan = None
@@ -330,14 +415,15 @@ def main():
     fill = 0.0
     try:
         while True:
-            disks, soc = read_temps()
+            devs = bay_devices()
+            sleeper.update(devs)
+            disks, soc = read_temps(sleeper)
             if not disks and soc is None:
                 fan = SAFE_FAN
             else:
                 di = next_index(max(disks), DISK_UP, di) if disks else 0
                 si = next_index(soc, SOC_UP, si) if soc is not None else 0
                 fan = FAN_LEVELS[max(di, si)]
-            devs = bay_devices()
             if devs != bays_seen:
                 # a disk was inserted, removed or swapped: check it right away
                 for n in devs:
@@ -352,6 +438,8 @@ def main():
                 smart_last = time.time()
                 unknown = False
                 for n, dev in devs.items():
+                    if dev and n in bay_state and sleeper.asleep(os.path.basename(dev)):
+                        continue
                     st = smart_status(dev) if dev else 0
                     if st is None:
                         unknown = True

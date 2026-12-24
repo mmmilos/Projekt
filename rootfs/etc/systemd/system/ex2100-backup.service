@@ -1,0 +1,10 @@
+[Unit]
+Description=WD My Cloud EX2100 weekly backup
+ConditionPathExists=/etc/ex2100/backup-job
+After=local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/ex2100-backup
+ExecStopPost=/bin/rm -f /run/ex2100-backup-running
+Nice=10
