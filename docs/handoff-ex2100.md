@@ -29,9 +29,8 @@ Stand so perfekt; vollautomatischer Boot ohne Taste ist nicht gewünscht.
 
 - **Nie einen Ordner `EX2100` mit `u-boot.bin` auf den Stick legen.** Im Tastenmodus
   kann U-Boot diese Datei nach einem Kernel-Ladefehler automatisch als Bootloader flashen.
-- **Kernel ist eingefroren** (`apt-mark hold linux-image-6.12.95+deb12-armmp linux-image-armmp`).
-  Nach bestandenem Test (siehe "Offen") Hold loesen; `ex2100-uboot-update` laeuft bei jedem
-  Kernel- und Initrd-Update automatisch. `build.py` wird nur noch fuer den Starter gebraucht.
+- **Kernel-Hold ist seit 2026-12-24 geloest.** `ex2100-uboot-update` laeuft bei jedem Kernel- und
+  Initrd-Update automatisch. `build.py` wird nur noch fuer den Starter gebraucht.
 - Dieses U-Boot hat **kein `saveenv`**; das Environment wird bei jedem Start aus
   eingebauten Werten gesetzt. Alle früheren Pläne mit `saveenv`, Env-Offset,
   mtd0-/mtd2-Patch und RP2040-Bridge sind hinfällig.
@@ -48,8 +47,8 @@ Stand so perfekt; vollautomatischer Boot ohne Taste ist nicht gewünscht.
   Platte, auf der `COPY_FOLDER` schon existiert.
 - **`ex2100-uboot-update` baut jetzt `boot/uRamdisk` (2026-12-24, Neustart mit neu gebauter Datei am NAS getestet, echtes Kernel-Update noch nicht):** die vorher
   gebootete Datei bleibt als `boot/uRamdisk.prev`. `uImage`/`uInitrd` im Root bleiben unveraendert
-  (nur UART). Kernel-Hold kann geloest werden.
-- `ex2100.dtb` (liegt nur auf der FAT-Partition) fehlt noch im Repo.
+  (nur UART).
+- **Wochen-Backup:** laeuft per cron `@weekly` (Sonntag 00:00) und wird nicht nachgeholt, wenn das NAS aus ist. Offen.
 
 - User `milo` hat in Debian kein Home-Verzeichnis (`/home/milo` fehlt, Meldung beim SSH-Login).
 - Aus früheren Sessions: README (DE+EN), Lizenzwahl, "Known Issues".
