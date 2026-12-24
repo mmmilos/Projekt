@@ -179,6 +179,8 @@ def same_file(src, dst, mtime):
     # cameras without a set clock write 1980-01-01 for every file: that time proves nothing
     if abs(mtime - b.st_mtime) <= 2 and mtime > NO_CLOCK:
         return True
+    # filecmp remembers results by size and time, which would hide a different photo from 1980
+    filecmp.clear_cache()
     return filecmp.cmp(src, dst, shallow=False)
 
 

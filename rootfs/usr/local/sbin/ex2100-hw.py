@@ -21,6 +21,7 @@ import subprocess
 PORT = '/dev/ttyS1'
 BAUD = termios.B115200
 POLL = 15                       # seconds between two main loop runs
+# main() uses time.monotonic(): the clock may jump when the network time is set after the start
 
 # --- fan -------------------------------------------------------------
 FAN_LEVELS = [80, 110, 150, 200, 255]   # fan value (0-255) per level
@@ -409,7 +410,7 @@ def main():
     current_fan = None
     failures = 0
     loops = 0
-    smart_last = 0
+    smart_last = -SMART_POLL
     bay_state = {}
     bays_seen = None
     fresh = set()
@@ -447,10 +448,10 @@ def main():
                 if bays_seen is not None:
                     log('Bays changed:', devs)
                 bays_seen = devs
-                smart_last = 0
+                smart_last = -SMART_POLL
                 retries = SMART_RETRIES
-            if time.time() - smart_last >= SMART_POLL:
-                smart_last = time.time()
+            if time.monotonic() - smart_last >= SMART_POLL:
+                smart_last = time.monotonic()
                 unknown = False
                 for n, dev in devs.items():
                     if dev and n in bay_state and sleeper.asleep(os.path.basename(dev)):
@@ -468,7 +469,7 @@ def main():
                 if unknown and retries > 0:
                     # a new disk may not answer yet: ask again soon instead of in 10 minutes
                     retries -= 1
-                    smart_last = time.time() - SMART_POLL + SMART_RETRY
+                    smart_last = time.monotonic() - SMART_POLL + SMART_RETRY
             if fan != current_fan or loops % 20 == 0:
                 ok = mcu.fan_set(fan)
                 if not ok:
@@ -495,8 +496,8 @@ def main():
                 elif st == 3:
                     # a short load peak is normal (copying, backup, transfers): warn only if it lasts
                     if res_since is None:
-                        res_since = time.time()
-                    if time.time() - res_since >= RESOURCE_MIN:
+                        res_since = time.monotonic()
+                    if time.monotonic() - res_since >= RESOURCE_MIN:
                         st = 1
                     else:
                         st = 0
@@ -545,11 +546,11 @@ def main():
             if want != led_now:
                 log('Power LED', want, '|'.join(reasons), mcu.power_led(want))
                 led_now = want
-            end = time.time() + POLL
-            while time.time() < end:
+            end = time.monotonic() + POLL
+            while time.monotonic() < end:
                 n = mcu.button_frames()
-                if starting and time.time() >= boot_check:
-                    boot_check = time.time() + 2
+                if starting and time.monotonic() >= boot_check:
+                    boot_check = time.monotonic() + 2
                     starting = booting()
                     if not starting:
                         log('Start-up finished after %d seconds' % uptime())
@@ -559,10 +560,10 @@ def main():
                         in_update = True
                         log('Package update running: power LED cycles colors, power button locked')
                     button = 0
-                    if time.time() >= update_next:
+                    if time.monotonic() >= update_next:
                         mcu.power_led(UPDATE_COLORS[update_idx % len(UPDATE_COLORS)])
                         update_idx += 1
-                        update_next = time.time() + UPDATE_STEP
+                        update_next = time.monotonic() + UPDATE_STEP
                     time.sleep(0.05)
                     continue
                 if in_update:
@@ -572,13 +573,13 @@ def main():
                     break
                 if n:
                     button += n
-                    button_time = time.time()
+                    button_time = time.monotonic()
                     if button >= BUTTON_LONG:
                         log('Power button held, shutting down')
                         mcu.power_led_blink_blue()
                         subprocess.run(['systemctl', 'poweroff'])
                         time.sleep(600)
-                elif button and time.time() - button_time > 0.6:
+                elif button and time.monotonic() - button_time > 0.6:
                     log('Short power button press:', button, 'frames')
                     button = 0
                 time.sleep(0.05)
