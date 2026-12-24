@@ -54,6 +54,7 @@ Stand so perfekt; vollautomatischer Boot ohne Taste ist nicht gewünscht.
 - **Ruhezustand der HDD (2026-12-24, Test am NAS offen):** `ex2100-hw.py` las alle 15 s die Temperatur,
   das setzt bei manchen Platten den Schlaf-Timer zurueck. Mit `SPINDOWN_MINUTES` in
   `/etc/default/ex2100` schickt der Dienst HDDs selbst schlafen und fragt sie dann nicht mehr ab.
+  Braucht das Paket `hdparm` (war auf dem NAS nicht installiert, muss ins neue Image).
 - **Uhrzeit von FAT-/exFAT-Karten (2026-12-24, Test am NAS offen):** wird als Ortszeit umgerechnet.
 
 - User `milo` hat in Debian kein Home-Verzeichnis (`/home/milo` fehlt, Meldung beim SSH-Login).
