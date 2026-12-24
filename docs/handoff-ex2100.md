@@ -30,9 +30,8 @@ Stand so perfekt; vollautomatischer Boot ohne Taste ist nicht gewünscht.
 - **Nie einen Ordner `EX2100` mit `u-boot.bin` auf den Stick legen.** Im Tastenmodus
   kann U-Boot diese Datei nach einem Kernel-Ladefehler automatisch als Bootloader flashen.
 - **Kernel ist eingefroren** (`apt-mark hold linux-image-6.12.95+deb12-armmp linux-image-armmp`).
-  Für ein Kernel-Update: Hold lösen, neues `uImage` + `uInitrd` erzeugen, `/boot/uImage`
-  und `/boot/uRamdisk` mit `build.py` neu bauen. Ein regeneriertes Initrd wirkt ebenfalls
-  erst nach Neubau.
+  Nach bestandenem Test (siehe "Offen") Hold loesen; `ex2100-uboot-update` laeuft bei jedem
+  Kernel- und Initrd-Update automatisch. `build.py` wird nur noch fuer den Starter gebraucht.
 - Dieses U-Boot hat **kein `saveenv`**; das Environment wird bei jedem Start aus
   eingebauten Werten gesetzt. Alle früheren Pläne mit `saveenv`, Env-Offset,
   mtd0-/mtd2-Patch und RP2040-Bridge sind hinfällig.
@@ -44,12 +43,12 @@ Stand so perfekt; vollautomatischer Boot ohne Taste ist nicht gewünscht.
 
 ## Offen (alles optional)
 
-- **Copy-Taste kann Fotos auslassen:** `ex2100-copy.py` kopiert nach `<Label>/` mit `--ignore-existing`.
-  Gleicher Pfad mit anderem Inhalt (Kamera zählt neu) wird übersprungen; Medien ohne Label landen
-  unter dem Gerätenamen (z. B. `sdc1`) im selben Ordner. Noch nicht behoben.
-- **`ex2100-uboot-update` kennt den Tasten-Boot noch nicht:** erneuert nur `uImage`/`uInitrd` im
-  Root der FAT-Partition, nicht `boot/uRamdisk`. Kernel-Hold erst danach lösen. Der Starter
-  (`boot/uImage`) hängt nicht vom Kernel ab und muss nicht neu gebaut werden.
+- **Copy-Taste korrigiert (2026-12-24, Test am NAS offen):** gleicher Name mit anderem Inhalt wird als
+  `Name (2).ext` gespeichert; Medien ohne Label bekommen einen Ordner mit ihrer UUID; Ziel ist die
+  Platte, auf der `COPY_FOLDER` schon existiert.
+- **`ex2100-uboot-update` baut jetzt `boot/uRamdisk` (2026-12-24, Test am NAS offen):** die vorher
+  gebootete Datei bleibt als `boot/uRamdisk.prev`. `uImage`/`uInitrd` im Root bleiben unveraendert
+  (nur UART). Kernel-Hold erst nach bestandenem Starttest loesen.
 - `ex2100.dtb` (liegt nur auf der FAT-Partition) fehlt noch im Repo.
 
 - User `milo` hat in Debian kein Home-Verzeichnis (`/home/milo` fehlt, Meldung beim SSH-Login).

@@ -1,17 +1,24 @@
 #!/bin/sh
-# WD My Cloud EX2100 - builds uImage and uInitrd for U-Boot from the newest installed kernel.
+# WD My Cloud EX2100 - builds boot/uRamdisk for the USB button boot from the newest installed kernel.
 #
-# uImage  = kernel (vmlinuz) + ex2100.dtb (device tree) + U-Boot header
-# uInitrd = initrd.img + U-Boot header
-# The files are written to /boot/uboot (the FAT partition U-Boot reads from).
-# Before the kernel version changes the previous pair is kept as uImage.prev / uInitrd.prev.
+# boot/uImage   = small starter, does not depend on the kernel, never changed by this script
+# boot/uRamdisk = U-Boot header + 16 bytes (magic, kernel size, initrd size, 0) + kernel + initrd
+#                 (kernel = vmlinuz + ex2100.dtb, padded to 4 bytes)
+# The files are on /boot/uboot (the FAT partition U-Boot reads from). The file the running system
+# was started from is kept as boot/uRamdisk.prev. If a new kernel does not start: plug the stick
+# into a PC, delete boot/uRamdisk and rename boot/uRamdisk.prev to uRamdisk.
+# uImage / uInitrd in the root of the partition are only for booting by serial console (UART);
+# they are left alone.
 #
 # Called by /etc/kernel/postinst.d/zz-ex2100-uboot and /etc/initramfs/post-update.d/ex2100-uboot,
 # or by hand. Settings: /etc/default/ex2100-uboot (KERNEL_SERIES).
 set -e
 BOOT="${EX2100_BOOT:-/boot}"
 UBOOT="${EX2100_UBOOT:-/boot/uboot}"
+SAVED="${EX2100_SAVED:-/run/ex2100-prev-saved}"
 DTB="$UBOOT/ex2100.dtb"
+OUT="$UBOOT/boot"
+MAX=125000000                        # the starter is at 0x09000000, uRamdisk is loaded to 0xf00000
 KERNEL_SERIES="6.12.*"
 CONF="${EX2100_CONF:-/etc/default/ex2100-uboot}"
 [ -f "$CONF" ] && . "$CONF"
@@ -22,6 +29,7 @@ if [ -z "$EX2100_NOMOUNTCHECK" ] && ! mountpoint -q "$UBOOT"; then
     exit 0
 fi
 [ -f "$DTB" ] || { LOG "$DTB is missing, nothing changed"; exit 0; }
+[ -f "$OUT/uImage" ] || { LOG "starter $OUT/uImage is missing, nothing changed"; exit 0; }
 
 ver=$(ls "$BOOT"/vmlinuz-$KERNEL_SERIES-armmp 2>/dev/null | sed "s|.*/vmlinuz-||" | sort -V | tail -1)
 [ -n "$ver" ] || { LOG "no kernel matching $KERNEL_SERIES found"; exit 0; }
@@ -30,35 +38,41 @@ initrd="$BOOT/initrd.img-$ver"
 [ -f "$initrd" ] || { LOG "initrd for $ver does not exist yet, nothing changed"; exit 0; }
 
 source_sums=$( { sha256sum "$kernel" "$DTB" "$initrd" | cut -d' ' -f1; echo "$ver"; } | tr '\n' ' ')
-if [ -f "$UBOOT/ex2100-source" ] && [ "$(cat "$UBOOT/ex2100-source")" = "$source_sums" ]; then
+if [ -f "$OUT/uRamdisk" ] && [ -f "$OUT/ex2100-source" ] && [ "$(cat "$OUT/ex2100-source")" = "$source_sums" ]; then
     LOG "kernel $ver is already up to date"
     exit 0
 fi
 
 tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
-cat "$kernel" "$DTB" > "$tmp/kern"
-mkimage -A arm -O linux -T kernel -C none -a 0x8000 -e 0x8000 -n Debian-EX2100 -d "$tmp/kern" "$tmp/uImage" >/dev/null
-mkimage -A arm -O linux -T ramdisk -C none -a 0 -e 0 -n Debian-initrd -d "$initrd" "$tmp/uInitrd" >/dev/null
-mkimage -l "$tmp/uImage" >/dev/null
-mkimage -l "$tmp/uInitrd" >/dev/null
+trap 'rm -rf "$tmp"; rm -f "$OUT/uRamdisk.new"' EXIT
+python3 - "$kernel" "$DTB" "$initrd" "$tmp/blob" <<'EOF'
+import struct, sys
+kernel, dtb, initrd = (open(p, 'rb').read() for p in sys.argv[1:4])
+k = kernel + dtb
+with open(sys.argv[4], 'wb') as f:
+    f.write(struct.pack('<4I', 0x31325845, len(k), len(initrd), 0))
+    f.write(k + b'\0' * (-len(k) % 4))
+    f.write(initrd)
+EOF
+mkimage -A arm -O linux -T ramdisk -C none -a 0 -e 0 -n EX2100-Debian -d "$tmp/blob" "$tmp/uRamdisk" >/dev/null
+rm -f "$tmp/blob"
+mkimage -l "$tmp/uRamdisk" >/dev/null
 
-old=""
-[ -f "$UBOOT/ex2100-version" ] && old=$(cat "$UBOOT/ex2100-version")
-if [ "$old" != "$ver" ] && [ -f "$UBOOT/uImage" ] && [ -f "$UBOOT/uInitrd" ]; then
-    cp "$UBOOT/uImage" "$UBOOT/uImage.prev.new"
-    cp "$UBOOT/uInitrd" "$UBOOT/uInitrd.prev.new"
-    sync
-    mv -f "$UBOOT/uImage.prev.new" "$UBOOT/uImage.prev"
-    mv -f "$UBOOT/uInitrd.prev.new" "$UBOOT/uInitrd.prev"
-    LOG "previous files saved as uImage.prev and uInitrd.prev"
+size=$(stat -c %s "$tmp/uRamdisk")
+[ "$size" -lt "$MAX" ] || { LOG "uRamdisk is too large ($size bytes), nothing changed"; exit 1; }
+free=$(( $(df -Pk "$UBOOT" | awk 'NR==2 {print $4}') * 1024 ))
+[ "$free" -gt $((size + 1048576)) ] || { LOG "not enough space on $UBOOT, nothing changed"; exit 1; }
+
+cp "$tmp/uRamdisk" "$OUT/uRamdisk.new"
+sync
+cmp -s "$tmp/uRamdisk" "$OUT/uRamdisk.new" || { LOG "writing to $UBOOT failed, nothing changed"; exit 1; }
+rm -f "$OUT/ex2100-source"
+if [ -f "$OUT/uRamdisk" ] && [ ! -e "$SAVED" ]; then
+    mv -f "$OUT/uRamdisk" "$OUT/uRamdisk.prev"
+    touch "$SAVED"
+    LOG "previous file saved as boot/uRamdisk.prev"
 fi
-cp "$tmp/uImage" "$UBOOT/uImage.new"
-cp "$tmp/uInitrd" "$UBOOT/uInitrd.new"
+mv -f "$OUT/uRamdisk.new" "$OUT/uRamdisk"
+echo "$source_sums" > "$OUT/ex2100-source"
 sync
-mv -f "$UBOOT/uImage.new" "$UBOOT/uImage"
-mv -f "$UBOOT/uInitrd.new" "$UBOOT/uInitrd"
-echo "$ver" > "$UBOOT/ex2100-version"
-echo "$source_sums" > "$UBOOT/ex2100-source"
-sync
-LOG "uImage and uInitrd created for kernel $ver"
+LOG "boot/uRamdisk created for kernel $ver"

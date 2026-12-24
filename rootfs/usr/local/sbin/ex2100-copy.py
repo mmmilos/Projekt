@@ -7,17 +7,23 @@
 #   solid blue for 10 s, then off = done, new files copied
 #   violet blinking for 10 s, then off = done, nothing new to copy
 #   red blinking for 10 s, then off = error
+# A file whose name already exists with different content is never skipped: it is stored next to
+# the old one as "name (2).ext". Media without a label get a folder named after their UUID.
 # After a finished copy the LED stays off until the medium is removed and a medium is inserted.
 #
 # Optional settings in /etc/default/ex2100 (KEY=VALUE lines):
-#   DATA_MOUNT=/srv/dev-disk-by-uuid-...   data disk to copy to (default: first one found)
+#   DATA_MOUNT=/srv/dev-disk-by-uuid-...   data disk to copy to (default: the disk that
+#                                          already has COPY_FOLDER, else the first one found)
 #   COPY_FOLDER=USB Import                 folder on the data disk (default: USB Import)
 import os
 import sys
 import time
 import glob
+import stat
 import queue
 import threading
+import filecmp
+import fnmatch
 import subprocess
 
 FRONT = 'platform-f10f8000.usb3-usb'     # front USB port (hub)
@@ -53,11 +59,16 @@ def data_mount():
     s = settings()
     if s.get('DATA_MOUNT'):
         return s['DATA_MOUNT']
+    mounts = []
     for line in open('/proc/mounts'):
         parts = line.split()
         if len(parts) > 1 and parts[1].startswith('/srv/dev-disk-by-'):
-            return parts[1]
-    return None
+            mounts.append(parts[1])
+    folder = s.get('COPY_FOLDER', 'USB Import')
+    for m in mounts:
+        if os.path.isdir(os.path.join(m, folder)):
+            return m
+    return mounts[0] if mounts else None
 
 
 def led(blue, red):
@@ -112,8 +123,41 @@ def front_media():
     return media
 
 
+def same_file(a, b):
+    # same size and time = same file; same size but another time (clock change): compare the content
+    sa, sb = os.stat(a), os.stat(b)
+    if not stat.S_ISREG(sb.st_mode) or sa.st_size != sb.st_size:
+        return False
+    if abs(sa.st_mtime - sb.st_mtime) <= 2:
+        return True
+    return filecmp.cmp(a, b, shallow=False)
+
+
+def find_conflicts(src_root, target):
+    # files whose name is already taken by a different file: list of (source, free target name)
+    def fail(e):
+        raise e
+    result = []
+    for d, dirs, files in os.walk(src_root, onerror=fail):
+        dirs[:] = [x for x in dirs if not any(fnmatch.fnmatchcase(x, e) for e in EXCLUDE)]
+        for f in files:
+            src = os.path.join(d, f)
+            if any(fnmatch.fnmatchcase(f, e) for e in EXCLUDE) or not stat.S_ISREG(os.lstat(src).st_mode):
+                continue
+            base = os.path.join(target, os.path.relpath(src, src_root))
+            dst = base
+            stem, ext = os.path.splitext(base)
+            n = 1
+            while os.path.lexists(dst) and not (os.path.exists(dst) and same_file(src, dst)):
+                n += 1
+                dst = '%s (%d)%s' % (stem, n, ext)
+            if n > 1 and not os.path.lexists(dst):
+                result.append((src, dst))
+    return result
+
+
 def copy_medium(dev, target_root, dry_run):
-    name = blkid(dev, 'LABEL') or os.path.basename(dev)
+    name = blkid(dev, 'LABEL') or 'No label ' + (blkid(dev, 'UUID') or os.path.basename(dev))
     name = name.replace('/', '_')
     target = os.path.join(target_root, name)
     mp = os.path.join(MOUNT, os.path.basename(dev))
@@ -124,8 +168,9 @@ def copy_medium(dev, target_root, dry_run):
         return False, 0
     try:
         os.makedirs(target, exist_ok=True)
-        cmd = ['rsync', '-rt', '--ignore-existing', '--no-perms', '--no-owner',
-               '--no-group', '--chmod=ugo=rwX', '--stats']
+        conflicts = find_conflicts(mp, target)
+        opts = ['--no-perms', '--no-owner', '--no-group', '--chmod=ugo=rwX']
+        cmd = ['rsync', '-rt', '--ignore-existing', '--stats'] + opts
         if dry_run:
             cmd.append('-n')
         for a in EXCLUDE:
@@ -142,7 +187,18 @@ def copy_medium(dev, target_root, dry_run):
         if r.returncode != 0:
             log('rsync error', r.returncode, r.stderr.strip()[-300:])
             return False, count
+        for src, dst in conflicts:
+            log('Name taken by a different file, saving as', dst)
+            if not dry_run:
+                r = subprocess.run(['rsync', '-t'] + opts + [src, dst], capture_output=True, text=True)
+                if r.returncode != 0:
+                    log('rsync error', r.returncode, r.stderr.strip()[-300:])
+                    return False, count
+            count += 1
         return True, count
+    except OSError as e:
+        log('Copy error', e)
+        return False, 0
     finally:
         subprocess.run(['sync'], check=False)
         subprocess.run(['umount', mp], check=False)
