@@ -1,0 +1,64 @@
+#!/bin/sh
+# WD My Cloud EX2100 - builds uImage and uInitrd for U-Boot from the newest installed kernel.
+#
+# uImage  = kernel (vmlinuz) + ex2100.dtb (device tree) + U-Boot header
+# uInitrd = initrd.img + U-Boot header
+# The files are written to /boot/uboot (the FAT partition U-Boot reads from).
+# Before the kernel version changes the previous pair is kept as uImage.prev / uInitrd.prev.
+#
+# Called by /etc/kernel/postinst.d/zz-ex2100-uboot and /etc/initramfs/post-update.d/ex2100-uboot,
+# or by hand. Settings: /etc/default/ex2100-uboot (KERNEL_SERIES).
+set -e
+BOOT="${EX2100_BOOT:-/boot}"
+UBOOT="${EX2100_UBOOT:-/boot/uboot}"
+DTB="$UBOOT/ex2100.dtb"
+KERNEL_SERIES="6.12.*"
+CONF="${EX2100_CONF:-/etc/default/ex2100-uboot}"
+[ -f "$CONF" ] && . "$CONF"
+LOG() { echo "ex2100-uboot-update: $*"; logger -t ex2100-uboot-update "$*" 2>/dev/null || true; }
+
+if [ -z "$EX2100_NOMOUNTCHECK" ] && ! mountpoint -q "$UBOOT"; then
+    LOG "$UBOOT is not mounted, nothing changed"
+    exit 0
+fi
+[ -f "$DTB" ] || { LOG "$DTB is missing, nothing changed"; exit 0; }
+
+ver=$(ls "$BOOT"/vmlinuz-$KERNEL_SERIES-armmp 2>/dev/null | sed "s|.*/vmlinuz-||" | sort -V | tail -1)
+[ -n "$ver" ] || { LOG "no kernel matching $KERNEL_SERIES found"; exit 0; }
+kernel="$BOOT/vmlinuz-$ver"
+initrd="$BOOT/initrd.img-$ver"
+[ -f "$initrd" ] || { LOG "initrd for $ver does not exist yet, nothing changed"; exit 0; }
+
+source_sums=$( { sha256sum "$kernel" "$DTB" "$initrd" | cut -d' ' -f1; echo "$ver"; } | tr '\n' ' ')
+if [ -f "$UBOOT/ex2100-source" ] && [ "$(cat "$UBOOT/ex2100-source")" = "$source_sums" ]; then
+    LOG "kernel $ver is already up to date"
+    exit 0
+fi
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+cat "$kernel" "$DTB" > "$tmp/kern"
+mkimage -A arm -O linux -T kernel -C none -a 0x8000 -e 0x8000 -n Debian-EX2100 -d "$tmp/kern" "$tmp/uImage" >/dev/null
+mkimage -A arm -O linux -T ramdisk -C none -a 0 -e 0 -n Debian-initrd -d "$initrd" "$tmp/uInitrd" >/dev/null
+mkimage -l "$tmp/uImage" >/dev/null
+mkimage -l "$tmp/uInitrd" >/dev/null
+
+old=""
+[ -f "$UBOOT/ex2100-version" ] && old=$(cat "$UBOOT/ex2100-version")
+if [ "$old" != "$ver" ] && [ -f "$UBOOT/uImage" ] && [ -f "$UBOOT/uInitrd" ]; then
+    cp "$UBOOT/uImage" "$UBOOT/uImage.prev.new"
+    cp "$UBOOT/uInitrd" "$UBOOT/uInitrd.prev.new"
+    sync
+    mv -f "$UBOOT/uImage.prev.new" "$UBOOT/uImage.prev"
+    mv -f "$UBOOT/uInitrd.prev.new" "$UBOOT/uInitrd.prev"
+    LOG "previous files saved as uImage.prev and uInitrd.prev"
+fi
+cp "$tmp/uImage" "$UBOOT/uImage.new"
+cp "$tmp/uInitrd" "$UBOOT/uInitrd.new"
+sync
+mv -f "$UBOOT/uImage.new" "$UBOOT/uImage"
+mv -f "$UBOOT/uInitrd.new" "$UBOOT/uInitrd"
+echo "$ver" > "$UBOOT/ex2100-version"
+echo "$source_sums" > "$UBOOT/ex2100-source"
+sync
+LOG "uImage and uInitrd created for kernel $ver"

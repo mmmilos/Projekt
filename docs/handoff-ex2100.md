@@ -44,12 +44,21 @@ Stand so perfekt; vollautomatischer Boot ohne Taste ist nicht gewünscht.
 
 ## Offen (alles optional)
 
+- **Copy-Taste kann Fotos auslassen:** `ex2100-copy.py` kopiert nach `<Label>/` mit `--ignore-existing`.
+  Gleicher Pfad mit anderem Inhalt (Kamera zählt neu) wird übersprungen; Medien ohne Label landen
+  unter dem Gerätenamen (z. B. `sdc1`) im selben Ordner. Noch nicht behoben.
+- **`ex2100-uboot-update` kennt den Tasten-Boot noch nicht:** erneuert nur `uImage`/`uInitrd` im
+  Root der FAT-Partition, nicht `boot/uRamdisk`. Kernel-Hold erst danach lösen. Der Starter
+  (`boot/uImage`) hängt nicht vom Kernel ab und muss nicht neu gebaut werden.
+- `ex2100.dtb` (liegt nur auf der FAT-Partition) fehlt noch im Repo.
+
 - User `milo` hat in Debian kein Home-Verzeichnis (`/home/milo` fehlt, Meldung beim SSH-Login).
 - Aus früheren Sessions: README (DE+EN), Lizenzwahl, "Known Issues".
 - Reverse Engineering des Weltrend-MCU-Daemons: Status unklar.
 
 ## Wo liegt was
 
+- Skripte und Dienste vom NAS (Stand 2026-12-24): `rootfs/`, gleiche Pfade wie auf dem Gerät
 - Original-NAND-Backup: Google Drive, `Linux/ex2100-backup/` (md5.txt liegt dabei)
 - Original-`printenv`: `docs/uboot-env-backup-2026-12-16.txt` (nur noch Referenz)
 

@@ -1,0 +1,12 @@
+[Unit]
+Description=WD My Cloud EX2100 hardware (fan, LEDs, power button)
+After=local-fs.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/ex2100-hw.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

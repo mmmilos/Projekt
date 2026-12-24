@@ -1,0 +1,12 @@
+[Unit]
+Description=Grow the root partition to the size of the stick (first boot of the EX2100 image)
+ConditionPathExists=!/var/lib/ex2100/growfs-done
+After=local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/ex2100-growfs
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

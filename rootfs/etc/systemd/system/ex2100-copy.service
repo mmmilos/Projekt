@@ -1,0 +1,12 @@
+[Unit]
+Description=WD My Cloud EX2100 One Touch Copy
+After=local-fs.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/ex2100-copy.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

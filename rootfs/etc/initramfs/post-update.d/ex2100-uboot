@@ -1,0 +1,3 @@
+#!/bin/sh
+/usr/local/sbin/ex2100-uboot-update || echo "ex2100-uboot-update: failed, the kernel update itself is not affected"
+exit 0

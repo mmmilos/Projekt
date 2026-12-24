@@ -1,0 +1,75 @@
+#!/bin/sh
+# WD My Cloud EX2100 - grow the root partition to the size of the stick (first boot of the image).
+#
+# The image is kept small so that it writes fast. On the first boot this script grows the last
+# partition (the root file system) to the end of the stick and resizes the ext4 file system.
+# It changes nothing unless every check passes, and it marks itself as done afterwards.
+#
+#   ex2100-growfs --dry-run    only show what would be done
+#
+# For tests only: EX2100_GROWFS_ROOT, EX2100_GROWFS_SYSBLOCK and EX2100_GROWFS_FLAGDIR replace the
+# detected root partition, /sys/class/block and /var/lib/ex2100.
+set -u
+
+FLAG_DIR="${EX2100_GROWFS_FLAGDIR:-/var/lib/ex2100}"
+SYSBLK="${EX2100_GROWFS_SYSBLOCK:-/sys/class/block}"
+FLAG=$FLAG_DIR/growfs-done
+MIN_FREE=524288                      # 512-byte sectors (= 256 MiB) that must be free behind the root partition
+DRY=0
+[ "${1:-}" = "--dry-run" ] && DRY=1
+
+say() { echo "ex2100-growfs: $*"; }
+mark_done() {
+    [ "$DRY" = 1 ] && return 0
+    mkdir -p "$FLAG_DIR" && date > "$FLAG"
+}
+# a reason that will not change on the next boot: remember it and stop
+never() { say "$* - nothing to do"; mark_done; exit 0; }
+# a problem that may go away: change nothing more, try again on the next boot
+later() { say "$* - will try again on the next boot"; exit 0; }
+
+ROOT="${EX2100_GROWFS_ROOT:-$(findmnt -n -o SOURCE / 2>/dev/null)}"
+case "$ROOT" in /dev/*) ;; *) never "the root file system is not on a plain device ($ROOT)";; esac
+[ "$(blkid -o value -s TYPE "$ROOT" 2>/dev/null)" = ext4 ] || never "the root file system is not ext4"
+
+NAME="${ROOT#/dev/}"
+[ -r "$SYSBLK/$NAME/partition" ] || never "the root file system is not on a partition"
+PARTNO="$(cat "$SYSBLK/$NAME/partition")"
+DISK="$(lsblk -no PKNAME "$ROOT" 2>/dev/null | head -n 1)"
+[ -n "$DISK" ] || never "the disk of $ROOT was not found"
+[ "$(blkid -p -o value -s PTTYPE "/dev/$DISK" 2>/dev/null)" = dos ] || never "/dev/$DISK has no MBR (dos) partition table"
+
+START="$(cat "$SYSBLK/$NAME/start")"
+SIZE="$(cat "$SYSBLK/$NAME/size")"
+TOTAL="$(blockdev --getsz "/dev/$DISK")"
+for p in "$SYSBLK/$DISK"/"$DISK"*; do
+    [ -r "$p/start" ] || continue
+    [ "$(cat "$p/start")" -gt "$START" ] && never "$ROOT is not the last partition of /dev/$DISK"
+done
+
+FREE=$((TOTAL - START - SIZE))
+if [ "$FREE" -ge "$MIN_FREE" ]; then
+    say "growing partition $PARTNO of /dev/$DISK into $((FREE / 2048)) MiB of free space"
+    if [ "$DRY" = 1 ]; then
+        say "would run: echo ', +' | sfdisk --no-reread -N $PARTNO /dev/$DISK"
+    else
+        sync
+        echo ", +" | sfdisk --no-reread -N "$PARTNO" "/dev/$DISK" || later "sfdisk failed, the partition table was not changed"
+        partx --update --nr "$PARTNO" "/dev/$DISK" 2>/dev/null || true
+        [ "$(cat "$SYSBLK/$NAME/size")" -gt "$SIZE" ] || later "the kernel still sees the old partition size"
+    fi
+else
+    say "less than 256 MiB free behind $ROOT, the partition is not changed"
+fi
+
+if [ "$DRY" = 1 ]; then
+    say "would run: resize2fs $ROOT"
+    exit 0
+fi
+if resize2fs "$ROOT"; then
+    say "done"
+    mark_done
+else
+    later "resize2fs failed"
+fi
+exit 0

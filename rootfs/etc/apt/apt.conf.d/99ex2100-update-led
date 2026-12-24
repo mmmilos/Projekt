@@ -1,0 +1,2 @@
+DPkg::Pre-Invoke { "touch /run/ex2100-update-running"; };
+DPkg::Post-Invoke { "rm -f /run/ex2100-update-running"; };
