@@ -58,7 +58,7 @@ Stand so perfekt; vollautomatischer Boot ohne Taste ist nicht gewünscht.
 - **Uhrzeit von FAT-/exFAT-Karten (2026-12-24, Test am NAS offen):** wird als Ortszeit umgerechnet.
 
 - User `milo` hat in Debian kein Home-Verzeichnis (`/home/milo` fehlt, Meldung beim SSH-Login).
-- Aus früheren Sessions: README (DE+EN), Lizenzwahl, "Known Issues".
+- README (EN) und MIT-Lizenz sind seit 2026-12-24 im Repo. Vor dem Image-Release: Quelle (DTS) zu `ex2100.dtb` beilegen.
 - Reverse Engineering des Weltrend-MCU-Daemons: Status unklar.
 
 - **Power-LED blinkt beim Hochfahren blau (2026-12-24, am NAS getestet):** `ex2100-hw.service` startet
