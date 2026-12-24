@@ -473,7 +473,11 @@ def main():
                 slow = 0                # read monit right away when the grace time ends
             if slow % SLOW_EVERY == 0:
                 st, pr = monit_state()
-                if st == 3:
+                if st == 3 and os.path.exists(BACKUP_FLAG):
+                    # a running backup causes load for a long time: keep the LED green
+                    st = 0
+                    res_since = None
+                elif st == 3:
                     # a short load peak is normal (copying, backup, transfers): warn only if it lasts
                     if res_since is None:
                         res_since = time.time()
