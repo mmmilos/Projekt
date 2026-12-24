@@ -61,6 +61,9 @@ Stand so perfekt; vollautomatischer Boot ohne Taste ist nicht gewünscht.
 - Aus früheren Sessions: README (DE+EN), Lizenzwahl, "Known Issues".
 - Reverse Engineering des Weltrend-MCU-Daemons: Status unklar.
 
+- **Power-LED blinkt beim Hochfahren blau (2026-12-24, Test am NAS offen):** `ex2100-hw.service` startet
+  dafuer schon vor `sysinit.target`; dauerhaft blau = systemd ist fertig gestartet.
+
 ## Wo liegt was
 
 - Skripte und Dienste vom NAS (Stand 2026-12-24): `rootfs/`, gleiche Pfade wie auf dem Gerät

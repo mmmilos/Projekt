@@ -44,6 +44,7 @@ FILL_WARN, FILL_ERROR = 90, 98          # data disk usage in percent
 SLOW_EVERY = 4                          # monit, network and usage are checked every n-th run
 NET_COUNT = 2                           # slow checks without link before the LED warns
 BOOT_GRACE = 120                        # seconds after boot in which monit problems are ignored (services are still starting)
+BOOT_MAX = 300                          # stop the start-up blinking after this many seconds at the latest
 RESOURCE_MIN = 300                      # seconds a monit load / memory limit must last before the LED warns
 
 BACKUP_FLAG = '/run/ex2100-backup-running'    # create this file while a backup runs (LED green)
@@ -58,6 +59,7 @@ MONIT_OK = ('ok', 'running', 'accessible', 'online', 'status ok', 'not monitored
 # power LED colors: (red, green, blue) channel mode, 0 = off, 1 = on, 2 = blinking
 COLORS = {
     'blue': (0, 0, 1),
+    'blue_blink': (0, 0, 2),        # starting up or shutting down
     'green': (0, 1, 0),
     'orange': (1, 1, 0),
     'red': (1, 0, 0),
@@ -224,6 +226,17 @@ def uptime():
         return 9999.0
 
 
+def booting():
+    # True until systemd has started everything (web interface, shares and so on)
+    if uptime() > BOOT_MAX:
+        return False
+    try:
+        r = subprocess.run(['systemctl', 'is-system-running'], capture_output=True, text=True, timeout=10)
+    except Exception:
+        return True
+    return r.stdout.strip() not in ('running', 'degraded', 'maintenance', 'stopping')
+
+
 def network_ok():
     for n in ('eth0', 'eth1'):
         try:
@@ -385,7 +398,10 @@ def main():
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
     log('DeviceReady:', mcu.device_ready())
-    log('Power LED blue:', mcu.power_led('blue'))
+    starting = booting()
+    led_now = 'blue_blink' if starting else 'blue'
+    boot_check = 0
+    log('Power LED', led_now + ':', mcu.power_led(led_now))
     sleeper = Sleeper(spindown_minutes())
     log('Hard disk sleep after minutes (0 = never):', sleeper.limit // 60)
     di = 0
@@ -400,7 +416,6 @@ def main():
     retries = 0
     button = 0
     button_time = 0
-    led_now = 'blue'
     shutdown_count = 0
     fan_failures = 0
     in_update = False
@@ -526,13 +541,19 @@ def main():
             elif os.path.exists(BACKUP_FLAG):
                 want = 'green'
             else:
-                want = 'blue'
+                want = 'blue_blink' if starting else 'blue'
             if want != led_now:
                 log('Power LED', want, '|'.join(reasons), mcu.power_led(want))
                 led_now = want
             end = time.time() + POLL
             while time.time() < end:
                 n = mcu.button_frames()
+                if starting and time.time() >= boot_check:
+                    boot_check = time.time() + 2
+                    starting = booting()
+                    if not starting:
+                        log('Start-up finished after %d seconds' % uptime())
+                        break
                 if update_running():
                     if not in_update:
                         in_update = True
