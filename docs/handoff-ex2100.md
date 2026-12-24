@@ -48,10 +48,10 @@ Stand so perfekt; vollautomatischer Boot ohne Taste ist nicht gewünscht.
 - **`ex2100-uboot-update` baut jetzt `boot/uRamdisk` (2026-12-24, Neustart mit neu gebauter Datei am NAS getestet, echtes Kernel-Update noch nicht):** die vorher
   gebootete Datei bleibt als `boot/uRamdisk.prev`. `uImage`/`uInitrd` im Root bleiben unveraendert
   (nur UART).
-- **Wochen-Backup (2026-12-24, Test am NAS offen):** `ex2100-backup.timer` prueft stuendlich, ob seit
+- **Wochen-Backup (2026-12-24, am NAS getestet):** `ex2100-backup.timer` prueft stuendlich, ob seit
   Sonntag 12:00 ein Backup fehlt, und holt es nach. Der Auftrag ist `/etc/ex2100/backup-job` (Kopie des
-  OMV-Jobs, nicht im Repo); der OMV-Job selbst (`@weekly`) muss deaktiviert sein.
-- **Ruhezustand der HDD (2026-12-24, Test am NAS offen):** `ex2100-hw.py` las alle 15 s die Temperatur,
+  OMV-Jobs, nicht im Repo); der OMV-Job selbst (`@weekly`) ist deaktiviert. Nachholen nach Ausfall am Sonntag noch nicht beobachtet.
+- **Ruhezustand der HDD (2026-12-24, am NAS getestet):** `ex2100-hw.py` las alle 15 s die Temperatur,
   das setzt bei manchen Platten den Schlaf-Timer zurueck. Mit `SPINDOWN_MINUTES` in
   `/etc/default/ex2100` schickt der Dienst HDDs selbst schlafen und fragt sie dann nicht mehr ab.
   Braucht das Paket `hdparm` (war auf dem NAS nicht installiert, muss ins neue Image).
@@ -61,7 +61,7 @@ Stand so perfekt; vollautomatischer Boot ohne Taste ist nicht gewünscht.
 - Aus früheren Sessions: README (DE+EN), Lizenzwahl, "Known Issues".
 - Reverse Engineering des Weltrend-MCU-Daemons: Status unklar.
 
-- **Power-LED blinkt beim Hochfahren blau (2026-12-24, Test am NAS offen):** `ex2100-hw.service` startet
+- **Power-LED blinkt beim Hochfahren blau (2026-12-24, am NAS getestet):** `ex2100-hw.service` startet
   dafuer schon vor `sysinit.target`; dauerhaft blau = systemd ist fertig gestartet.
 
 ## Wo liegt was
